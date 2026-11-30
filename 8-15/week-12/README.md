@@ -1,57 +1,68 @@
-# Week 11 — SPL Tokens and Raydium CLMM Pool
+# Week 12 — Raydium CLMM Swap Integration
 
 ## Overview
 
-This week focuses on creating two custom SPL tokens and initializing a Raydium Concentrated Liquidity Market Maker (CLMM) pool on Solana Devnet.
+This week focuses on integrating Raydium Concentrated Liquidity Market Maker (CLMM) into the Liquidity Vault program using Cross-Program Invocation (CPI).
 
-No changes to the Vault smart contract logic were required.
+The vault can swap tokens between TOKEN_A and TOKEN_B through a Raydium CLMM pool.
 
-## Wallet
+## Implemented Instructions
 
-- Network: Solana Devnet
-- Wallet: `GwX26FQCMp6Pc68uY3pp9XCk85b34D6cvNochDus5p7T`
+### 1. add_pair_token
 
-## SPL Tokens
+- Allows the admin to add TOKEN_B to the vault.
+- Creates a PDA token account for TOKEN_B.
+- Stores the TOKEN_B mint and token account in the vault state.
+- Can be executed only once.
 
-Two SPL tokens were created successfully.
+### 2. swap
 
-| Parameter | TOKEN_A | TOKEN_B |
-|---|---|---|
-| Mint Address | `2pmdPz3n3VzbtJVynmm5P1CCYB6NDvPbPJVe8kwjqTmf` | `FKiB746PwvVrL2WMG6NFJf9jEWGq4eo5uAixLtETeHPk` |
-| Decimals | 6 | 6 |
-| Minted Supply | 1,000,000 | 1,000,000 |
+The admin can swap tokens through the Raydium CLMM pool.
 
-## Raydium CLMM Pool
+Parameters:
 
-- Pool ID: `DhNC76tSwpVNZ49vyejgZPNPqSiMRFbUWt9ka2aQp6Mr`
-- CLMM Program: `DRayAUgENGQBKVaX8owNhgzkEDyoHTGVEGHVJT1E9pfH`
-- AMM Config: `CD4aJtX11cqTCAc83nxSPkkh5JW2yjD6uwHeovjqQ1qu`
-- Tick Spacing: 60
-- Fee: 0.25%
-- Initial Price: 1
+- `amount_in` — amount of input tokens.
+- `minimum_amount_out` — minimum acceptable output amount.
+- `a_to_b` — swap direction.
 
-## Transaction
+Swap directions:
 
-Pool creation transaction:
+- `true` — TOKEN_A to TOKEN_B.
+- `false` — TOKEN_B to TOKEN_A.
 
-https://explorer.solana.com/tx/5opAxHkJqHVN6ha7tBT3rnMdDwoWv6NBsJ2jJvekh5fcWF6VrGB7yNKE2cs11biUZhSQ94RENBfMvxbxRpoWbvXj?cluster=devnet
+The instruction uses the vault PDA as the signer and applies slippage protection through `minimum_amount_out`.
 
-Pool Explorer:
+The value `u64::MAX` can be used to swap the entire available input token balance.
 
-https://explorer.solana.com/address/DhNC76tSwpVNZ49vyejgZPNPqSiMRFbUWt9ka2aQp6Mr?cluster=devnet
+## Vault State
 
-## Implementation
+During a swap, the vault enters market mode:
 
-The script `scripts/create-clmm-pool.ts` performs the following operations:
+- `in_market = true`
+- Deposits and withdrawals are temporarily blocked.
 
-1. Creates two SPL tokens with 6 decimals.
-2. Mints 1,000,000 tokens of each type.
-3. Loads Raydium CLMM configuration.
-4. Creates a CLMM pool with an initial price of 1.
-5. Saves token and pool addresses to `devnet-pool.json`.
+After returning TOKEN_B to TOKEN_A, the admin can call `sync_vault` when the TOKEN_B balance is zero and no position is open. The vault then updates its total token balance and returns to normal mode.
 
-## Result
+## Raydium Integration
 
-Successfully created two SPL tokens and initialized a Raydium CLMM pool on Solana Devnet.
+The implementation uses:
 
-The generated `devnet-pool.json` file stores the deployment information locally and should not be committed because it contains student-specific addresses.
+- Raydium CLMM CPI
+- `swap_v2`
+- Vault PDA signer seeds
+- Tick arrays as remaining accounts
+- Slippage protection
+
+## Project Structure
+
+- `programs/liquidity_vault/src/raydium.rs` — Raydium CPI integration.
+- `programs/liquidity_vault/src/lib.rs` — vault instructions and program logic.
+- `tests/raydium.ts` — Raydium integration tests.
+- `scripts/create-clmm-pool.ts` — CLMM pool setup script.
+
+## Build
+
+To check the Anchor program:
+
+```bash
+cargo check -p liquidity_vault
